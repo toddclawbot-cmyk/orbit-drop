@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Orbit Drop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;600;800&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0a0a16;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100dvh;
+      overflow: hidden;
+      font-family: 'Outfit', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    canvas {
+      display: block;
+      cursor: pointer;
+    }
+    #ui {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      padding: 20px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .score-block {
+      text-align: center;
+    }
+    .score-label {
+      font-size: 11px;
+      letter-spacing: 3px;
+      color: rgba(255,255,255,0.35);
+      text-transform: uppercase;
+    }
+    .score-value {
+      font-size: 56px;
+      font-weight: 800;
+      color: #fff;
+      line-height: 1;
+      text-shadow: 0 0 30px rgba(255,255,255,0.15);
+    }
+    .score-value.danger {
+      color: #ff4545;
+    }
+    #overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      background: rgba(10,10,22,0.92);
+      backdrop-filter: blur(12px);
+      transition: opacity 0.3s;
+    }
+    #overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #overlay h1 {
+      font-size: clamp(48px, 10vw, 88px);
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -2px;
+      text-shadow: 0 0 60px rgba(120,80,255,0.6);
+      margin-bottom: 8px;
+    }
+    #overlay .tagline {
+      font-size: 15px;
+      color: rgba(255,255,255,0.4);
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      margin-bottom: 48px;
+    }
+    #overlay .final-score {
+      font-size: 22px;
+      color: rgba(255,255,255,0.6);
+      margin-bottom: 8px;
+      letter-spacing: 2px;
+    }
+    #overlay .final-num {
+      font-size: 80px;
+      font-weight: 800;
+      color: #a78bfa;
+      text-shadow: 0 0 40px rgba(167,139,250,0.5);
+      margin-bottom: 48px;
+      line-height: 1;
+    }
+    .btn {
+      background: linear-gradient(135deg, #7c3aed, #a78bfa);
+      border: none;
+      color: #fff;
+      font-family: 'Outfit', sans-serif;
+      font-size: 18px;
+      font-weight: 600;
+      padding: 16px 48px;
+      border-radius: 100px;
+      cursor: pointer;
+      letter-spacing: 1px;
+      box-shadow: 0 4px 30px rgba(124,58,237,0.5);
+      transition: transform 0.15s, box-shadow 0.15s;
+      pointer-events: all;
+    }
+    .btn:hover {
+      transform: scale(1.05);
+      box-shadow: 0 6px 40px rgba(124,58,237,0.7);
+    }
+    .btn:active { transform: scale(0.97); }
+    #best-label {
+      font-size: 13px;
+      color: rgba(255,255,255,0.3);
+      letter-spacing: 2px;
+      margin-top: 16px;
+    }
+    #hint {
+      position: fixed;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.3);
+      font-size: 13px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 0.5s;
+      z-index: 5;
+    }
+  </style>
+</head>
+<body>
+
+<div id="ui">
+  <div class="score-block">
+    <div class="score-label">Score</div>
+    <div class="score-value" id="scoreEl">0</div>
+  </div>
+  <div class="score-block" style="text-align:right">
+    <div class="score-label">Best</div>
+    <div class="score-value" id="bestEl" style="font-size:36px;opacity:0.5">0</div>
+  </div>
+</div>
+
+<div id="overlay">
+  <h1 id="overlayTitle">ORBIT DROP</h1>
+  <div class="tagline" id="overlaySub">release the ball · land the target</div>
+  <div class="final-score" id="finalScoreLabel" style="display:none">SCORE</div>
+  <div class="final-num" id="finalNum" style="display:none">0</div>
+  <button class="btn" id="startBtn">TAP TO PLAY</button>
+  <div id="best-label"></div>
+</div>
+
+<div id="hint">TAP TO DROP</div>
+
+<canvas id="game"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('scoreEl');
+  const bestEl = document.getElementById('bestEl');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlayTitle');
+  const overlaySub = document.getElementById('overlaySub');
+  const finalScoreLabel = document.getElementById('finalScoreLabel');
+  const finalNum = document.getElementById('finalNum');
+  const startBtn = document.getElementById('startBtn');
+  const bestLabel = document.getElementById('best-label');
+  const hint = document.getElementById('hint');
+
+  let W, H, cx, cy;
+  let state = 'menu'; // menu | playing | dead
+  let score = 0;
+  let highScore = parseInt(localStorage.getItem('orbitDropBest') || '0');
+  bestEl.textContent = highScore;
+  if (highScore > 0) bestLabel.textContent = `BEST: ${highScore}`;
+
+  // Orbit
+  let orbitRadius, orbitAngle = 0, orbitSpeed = 1.2;
+  let orbitDir = 1; // 1 or -1
+
+  // Ball
+  let ballX, ballY, ballVX = 0, ballVY = 0;
+  let ballOnOrbit = true;
+  let ballRadius = 14;
+
+  // Target
+  let targetX, targetY, targetRadius = 36;
+  let targetShrinkRate = 0.12;
+  let targetPulse = 0;
+
+  // Gravity
+  const GRAVITY = 0.38;
+
+  // Particles
+  let particles = [];
+
+  // Screen shake
+  let shakeX = 0, shakeY = 0, shakeAmt = 0;
+
+  // Streak for combo-like consecutive hits
+  let streak = 0;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cx = W / 2;
+    cy = H * 0.42;
+    orbitRadius = Math.min(W, H) * 0.26;
+    targetRadius = Math.min(W, H) * 0.055;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function getBallPosOnOrbit() {
+    return {
+      x: cx + Math.cos(orbitAngle) * orbitRadius,
+      y: cy + Math.sin(orbitAngle) * orbitRadius
+    };
+  }
+
+  function spawnTarget() {
+    // Target appears at bottom area, random X
+    const margin = targetRadius * 2.5;
+    targetX = margin + Math.random() * (W - margin * 2);
+    targetY = H * 0.76 + Math.random() * (H * 0.12);
+    targetRadius = Math.min(W, H) * 0.055;
+    targetPulse = 0;
+  }
+
+  function addParticle(x, y, color, count = 12, speed = 5) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i / count) + Math.random() * 0.5;
+      const v = speed * (0.5 + Math.random() * 0.8);
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * v,
+        vy: Math.sin(angle) * v - 2,
+        life: 1,
+        decay: 0.018 + Math.random() * 0.02,
+        r: 3 + Math.random() * 4,
+        color
+      });
+    }
+  }
+
+  function addRipple(x, y, color) {
+    particles.push({
+      x, y, vx: 0, vy: 0,
+      life: 1, decay: 0.04,
+      r: 4, maxR: 60,
+      type: 'ripple', color
+    });
+  }
+
+  function shake(amount) {
+    shakeAmt = Math.max(shakeAmt, amount);
+  }
+
+  function drop() {
+    if (!ballOnOrbit) return;
+    const pos = getBallPosOnOrbit();
+    ballX = pos.x;
+    ballY = pos.y;
+    // Tangent velocity from orbit rotation
+    ballVX = -Math.sin(orbitAngle) * orbitSpeed * orbitDir * orbitRadius * 0.05;
+    ballVY = Math.cos(orbitAngle) * orbitSpeed * orbitDir * orbitRadius * 0.05;
+    ballOnOrbit = false;
+    hint.style.opacity = '0';
+  }
+
+  function checkHit() {
+    const dx = ballX - targetX;
+    const dy = ballY - targetY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    return dist < targetRadius + ballRadius;
+  }
+
+  function update() {
+    // Shake decay
+    if (shakeAmt > 0) {
+      shakeX = (Math.random() - 0.5) * shakeAmt;
+      shakeY = (Math.random() - 0.5) * shakeAmt;
+      shakeAmt *= 0.85;
+      if (shakeAmt < 0.3) shakeAmt = 0;
+    }
+
+    targetPulse += 0.06;
+
+    // Particles
+    particles = particles.filter(p => {
+      p.life -= p.decay;
+      if (p.type === 'ripple') {
+        p.r += (p.maxR - p.r) * 0.15;
+      } else {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.15;
+        p.vx *= 0.98;
+      }
+      return p.life > 0;
+    });
+
+    if (state !== 'playing') return;
+
+    // Orbit rotation
+    orbitAngle += orbitSpeed * orbitDir * 0.022;
+
+    if (ballOnOrbit) {
+      const pos = getBallPosOnOrbit();
+      ballX = pos.x;
+      ballY = pos.y;
+    } else {
+      // Ball physics
+      ballVY += GRAVITY;
+      ballX += ballVX;
+      ballY += ballVY;
+
+      // Bounce off side walls
+      if (ballX < ballRadius) {
+        ballX = ballRadius;
+        ballVX *= -0.6;
+        addParticle(ballX, ballY, '#fff', 6, 3);
+      }
+      if (ballX > W - ballRadius) {
+        ballX = W - ballRadius;
+        ballVX *= -0.6;
+        addParticle(ballX, ballY, '#fff', 6, 3);
+      }
+
+      // Hit target
+      if (checkHit()) {
+        score++;
+        streak++;
+        orbitSpeed = Math.min(3.5, 1.2 + streak * 0.18);
+        scoreEl.textContent = score;
+        scoreEl.classList.remove('danger');
+        addParticle(targetX, targetY, '#a78bfa', 20, 7);
+        addRipple(targetX, targetY, '#a78bfa');
+        shake(8);
+
+        // Respawn
+        ballOnOrbit = true;
+        orbitDir = Math.random() > 0.5 ? 1 : -1;
+        spawnTarget();
+        hint.style.opacity = '1';
+      }
+
+      // Miss — ball off bottom or too far from target
+      const offBottom = ballY > H + ballRadius * 3;
+      const offSides = ballX < -ballRadius * 5 || ballX > W + ballRadius * 5;
+      if (offBottom || offSides) {
+        // Die
+        state = 'dead';
+        addParticle(ballX, Math.min(H - 20, ballY), '#ff4545', 30, 8);
+        shake(20);
+
+        if (score > highScore) {
+          highScore = score;
+          localStorage.setItem('orbitDropBest', highScore);
+          bestEl.textContent = highScore;
+          bestLabel.textContent = `BEST: ${highScore}`;
+        }
+
+        // Show overlay after short delay
+        setTimeout(() => {
+          overlayTitle.textContent = score > 0 ? 'GAME OVER' : 'ORBIT DROP';
+          overlaySub.textContent = score > 0 ? (score >= highScore && score > 0 ? 'NEW BEST!' : 'nice run') : 'release the ball · land the target';
+          finalScoreLabel.style.display = score > 0 ? 'block' : 'none';
+          finalNum.style.display = score > 0 ? 'block' : 'none';
+          finalNum.textContent = score;
+          startBtn.textContent = 'PLAY AGAIN';
+          overlay.classList.remove('hidden');
+          hint.style.opacity = '0';
+        }, 600);
+      }
+    }
+  }
+
+  function drawOrbitPath() {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, orbitRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawTarget() {
+    const pulse = Math.sin(targetPulse) * 3;
+    const r = targetRadius + pulse;
+
+    // Outer glow
+    const grad = ctx.createRadialGradient(targetX, targetY, 0, targetX, targetY, r * 2.2);
+    grad.addColorStop(0, 'rgba(167,139,250,0.25)');
+    grad.addColorStop(1, 'rgba(167,139,250,0)');
+    ctx.beginPath();
+    ctx.arc(targetX, targetY, r * 2.2, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Ring
+    ctx.beginPath();
+    ctx.arc(targetX, targetY, r, 0, Math.PI * 2);
+    ctx.strokeStyle = '#a78bfa';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Inner dot
+    ctx.beginPath();
+    ctx.arc(targetX, targetY, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#a78bfa';
+    ctx.fill();
+  }
+
+  function drawBall() {
+    const pos = ballOnOrbit ? getBallPosOnOrbit() : { x: ballX, y: ballY };
+
+    // Glow
+    const grad = ctx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, ballRadius * 3);
+    grad.addColorStop(0, 'rgba(255,255,255,0.3)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, ballRadius * 3, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Ball
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, ballRadius, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+  }
+
+  function drawTrail() {
+    if (ballOnOrbit) return;
+    // Simple trail: a few fading dots
+    const trailX = ballX - ballVX * 3;
+    const trailY = ballY - ballVY * 3;
+    ctx.beginPath();
+    ctx.arc(trailX, trailY, ballRadius * 0.6, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    ctx.fill();
+  }
+
+  function drawParticles() {
+    particles.forEach(p => {
+      ctx.save();
+      ctx.globalAlpha = p.life;
+      if (p.type === 'ripple') {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+  }
+
+  function drawBg() {
+    // Subtle grid
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.025)';
+    ctx.lineWidth = 1;
+    const step = 48;
+    for (let x = 0; x < W; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+    for (let y = 0; y < H; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+    drawBg();
+    if (state === 'playing' || state === 'dead') {
+      drawTarget();
+      drawOrbitPath();
+      drawTrail();
+      drawBall();
+    }
+    drawParticles();
+    ctx.restore();
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function startGame() {
+    score = 0;
+    streak = 0;
+    orbitSpeed = 1.2;
+    orbitDir = 1;
+    orbitAngle = -Math.PI / 2;
+    ballOnOrbit = true;
+    particles = [];
+    scoreEl.textContent = '0';
+    scoreEl.classList.remove('danger');
+    spawnTarget();
+    state = 'playing';
+    overlay.classList.add('hidden');
+    hint.style.opacity = '1';
+    hint.textContent = 'TAP TO DROP';
+  }
+
+  // Events
+  startBtn.addEventListener('click', startGame);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) startGame();
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (state === 'playing' && ballOnOrbit) {
+      drop();
+    }
+  });
+
+  // Keyboard
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      e.preventDefault();
+      if (state === 'menu' || state === 'dead') {
+        startGame();
+      } else if (state === 'playing' && ballOnOrbit) {
+        drop();
+      }
+    }
+  });
+
+  // Prevent context menu on long press
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  loop();
+})();
+</script>
+</body>
+</html>
